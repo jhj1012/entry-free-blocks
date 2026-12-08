@@ -14,7 +14,7 @@
     if (window.__entryFreeBlocks) {
         return;
     }
-    const VERSION = '2.2.0';
+    const VERSION = '2.2.1';
     const api = { version: VERSION, slots: false, hardware: false, hidden: false, reason: '' };
     window.__entryFreeBlocks = api;
 
@@ -817,7 +817,79 @@
     };
     const OLD_COLOR = '#9e9e9e';
     const OLD_LINE = '#7a7a7a';
+    // 숨은 블록은 그 분류의 보이는 블록 색을 어둡게 해서 칠한다
+    const CATEGORY_REF = {
+        flow: 'repeat_basic',
+        moving: 'move_direction',
+        looks: 'change_effect_amount',
+        brush: 'brush_stamp',
+        sound: 'sound_something_with_block',
+        judgement: 'boolean_basic_operator',
+        calc: 'calc_basic',
+    };
+    const DARKEN = 0.72;
     const placeWarned = {};
+
+    // 마우스를 올리면 보이는 설명 (블록 도움말에도 들어감)
+    const HIDDEN_TIPS = {
+        ai_repeat_until_reach:
+            '반복할 때마다 다음 프레임을 기다리지 않고 바로 다시 실행합니다.\n' +
+            "안에서 '반복 중단하기'를 실행해야 끝납니다. 끝나지 않으면 브라우저 탭이 멈춥니다(정지 버튼도 듣지 않음).",
+        hidden_loop: '안에 넣은 블록을 실행하지 않고 지나갑니다. 코드를 잠시 꺼 둘 때 씁니다.',
+        hidden: '아무 일도 하지 않습니다. 글자 칸에 설명을 적어 두는 메모 블록입니다.',
+        stop_run: '정지 버튼을 누른 것처럼 작품 실행을 멈춥니다.',
+        change_scale_percent: '지금 크기에 비율을 곱해 크기를 바꿉니다.\n10이면 지금 크기의 1.1배가 됩니다(100 → 110 → 121).',
+        calc_plus: '두 수를 더한 값입니다.\n보이는 계산 블록과 달리 소수 오차를 정리하지 않습니다(0.1 + 0.2 = 0.30000000000000004).',
+        calc_minus: '첫 수에서 둘째 수를 뺀 값입니다.\n보이는 계산 블록과 달리 소수 오차를 정리하지 않습니다.',
+        calc_times: '두 수를 곱한 값입니다.\n보이는 계산 블록과 달리 소수 오차를 정리하지 않습니다.',
+        calc_divide: '첫 수를 둘째 수로 나눈 값입니다.\n보이는 계산 블록과 달리 소수 오차를 정리하지 않습니다.',
+        calc_mod: '첫 수를 둘째 수로 나눈 나머지입니다. 부호는 첫 수를 따릅니다(-7 / 3 의 나머지 = -1).',
+        calc_share: '첫 수를 둘째 수로 나눈 몫입니다. 소수점 아래는 내립니다(-7 / 3 의 몫 = -3).',
+        rotate_by_angle: '옛 블록: 오브젝트의 방향을 입력한 각도만큼 돌립니다.',
+        rotate_by_angle_dropdown: '옛 블록: 오브젝트의 방향을 고른 각도만큼 돌립니다.',
+        rotate_direction: '옛 블록: 이동 방향을 입력한 각도만큼 돌립니다.',
+        see_angle: '옛 블록: 이동 방향을 입력한 각도로 정합니다.',
+        see_angle_direction: '옛 블록: 오브젝트의 방향을 입력한 각도로 정합니다.',
+        see_direction: '옛 블록: 고른 오브젝트 쪽을 바라봅니다.',
+        flip_arrow_horizontal: '옛 블록: 이동 방향을 좌우로 뒤집습니다.',
+        change_to_nth_shape: '옛 블록: 고른 모양으로 바꿉니다.',
+        set_effect: '옛 블록: 고른 효과를 입력한 값으로 정합니다.',
+        set_entity_effect: '옛 블록: 고른 효과를 입력한 값으로 정합니다.',
+        set_effect_amount: '옛 블록: 고른 효과를 입력한 값만큼 바꿉니다.',
+        set_scale_percent: '옛 블록: 크기를 입력한 % 로 정합니다.',
+        change_opacity: '옛 블록: 붓의 불투명도를 입력한 값만큼 바꿉니다.',
+        set_opacity: '옛 블록: 붓의 불투명도를 입력한 값으로 정합니다.',
+        sound_something: '옛 블록: 고른 소리를 재생합니다.',
+        sound_something_second: '옛 블록: 고른 소리를 입력한 초 동안 재생합니다.',
+        sound_something_wait: '옛 블록: 고른 소리를 재생하고 끝날 때까지 기다립니다.',
+        sound_something_second_wait: '옛 블록: 고른 소리를 입력한 초 동안 재생하고 기다립니다.',
+        boolean_comparison: '옛 블록: 두 값을 고른 기호로 비교합니다.',
+        boolean_equal: '옛 블록: 두 값이 같은지 비교합니다.',
+        boolean_bigger: '옛 블록: 왼쪽 값이 더 큰지 비교합니다.',
+        boolean_smaller: '옛 블록: 왼쪽 값이 더 작은지 비교합니다.',
+        boolean_and: '옛 블록: 두 판단이 모두 참이면 참입니다.',
+        boolean_or: '옛 블록: 두 판단 중 하나라도 참이면 참입니다.',
+        get_x_coordinate: '옛 블록: 이 오브젝트의 x 좌표입니다.',
+        get_y_coordinate: '옛 블록: 이 오브젝트의 y 좌표입니다.',
+        get_angle: '옛 블록: 이 오브젝트의 방향 값입니다.',
+        get_rotation_direction: '옛 블록: 이 오브젝트의 이동 방향 값입니다.',
+        reset_project_timer: '옛 블록: 초시계를 0으로 되돌립니다.',
+        timer_variable:
+            "옛 블록: 엔트리 안의 이름은 '초시계 값'이지만, 실제로는 '대답'(묻고 기다리기에 입력한 답)을 돌려줍니다.",
+    };
+    const HEADING_TIPS = {
+        new: "엔트리에 들어 있지만 블록 메뉴에 없던 블록입니다 (Entry Free Blocks).\n확장이 없는 편집기에서는 글자 없이 보이지만 실행은 똑같이 됩니다.\n엔트리파이선으로는 바꿀 수 없습니다.",
+        old: '지금 블록 메뉴의 블록과 같은 일을 하는 예전 블록입니다 (Entry Free Blocks).\n회색은 이 확장이 표시한 색이며 작품에는 저장되지 않습니다.',
+    };
+
+    function darken(hex, f) {
+        const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
+        if (!m) {
+            return null;
+        }
+        const n = parseInt(m[1], 16);
+        return '#' + [16, 8, 0].map((sh) => Math.round(((n >> sh) & 255) * f).toString(16).padStart(2, '0')).join('');
+    }
 
     function checkHiddenVersion() {
         const bm = blockMenu();
@@ -897,19 +969,57 @@
             if (spec.kind === 'old') {
                 schema.color = OLD_COLOR;
                 schema.outerLine = OLD_LINE;
+            } else {
+                const ref = E.block[CATEGORY_REF[spec.cat]];
+                const color = darken(ref && ref.color, DARKEN);
+                if (color) {
+                    schema.color = color;
+                    schema.outerLine = darken(ref.outerLine, DARKEN) || darken(color, 0.8);
+                    schema.params.forEach((param) => {
+                        if (param && param.type === 'Text') {
+                            param.color = '#ffffff'; // 어두운 바탕 위 글자
+                        } else if (param && param.type === 'Indicator') {
+                            delete param.color; // 회색 원 대신 블록 색에 맞춘 기본 원
+                        }
+                    });
+                }
+            }
+            if (window.Lang && Lang.Helper && HIDDEN_TIPS[spec.type]) {
+                Lang.Helper[spec.type] = HIDDEN_TIPS[spec.type];
             }
             schema.def = buildDef(spec);
             schema.isFor = ['category_' + spec.cat];
             const key = spec.cat + '/' + spec.kind;
             if (!heads[key]) {
                 heads[key] = defineHeading(spec.cat, spec.kind);
-                bm.addCategoryData(spec.cat, heads[key]);
+                addToCategory(bm, spec.cat, heads[key]);
             }
-            bm.addCategoryData(spec.cat, spec.type);
+            addToCategory(bm, spec.cat, spec.type);
             added.push(spec.type);
         }
         bm.align();
         api.hiddenBlocks = added.length;
+
+        // 엔트리가 블록 메뉴를 (다시) 만들 때 겹친 블록이 생기면 지운다
+        const menuTypes = new Set(added.concat(Object.keys(heads).map((k) => heads[k])));
+        const dedupe = () => {
+            try {
+                dedupeMenu(blockMenu(), menuTypes);
+            } catch (e) {
+                /* 정리만 실패: 무시 */
+            }
+        };
+        dedupe();
+        try {
+            if (bm.categoryDoneEvent && bm.categoryDoneEvent.attach) {
+                bm.categoryDoneEvent.attach(bm, dedupe);
+            }
+        } catch (e) {
+            /* 없으면 시간차 정리만 */
+        }
+        [500, 2000, 6000].forEach((t) => setTimeout(dedupe, t));
+
+        installTips(Object.assign({}, HIDDEN_TIPS, ...Object.keys(heads).map((k) => ({ [heads[k]]: HEADING_TIPS[k.split('/')[1]] }))));
 
         // 놓을 때 알려 줄 블록 (블록 메뉴에서 꺼내거나 끼울 때)
         const origDo = E.do;
@@ -954,6 +1064,138 @@
             }
             return origSetMode.apply(this, arguments);
         };
+    }
+
+    // 엔트리는 블록 메뉴의 분류를 한 틱에 하나씩 만든다. 아직 만들지 않은 분류에 addCategoryData 를 쓰면
+    // 블록이 지금 하나, 분류를 만들 때 또 하나 생긴다: 그런 분류는 목록에만 넣는다.
+    function addToCategory(bm, cat, type) {
+        const built = Array.isArray(bm._categories) && bm._categories.indexOf(cat) !== -1;
+        if (built) {
+            bm.addCategoryData(cat, type);
+            return;
+        }
+        const data = bm._categoryData.find((c) => c.category === cat);
+        if (data && data.blocks.indexOf(type) === -1) {
+            data.blocks.push(type);
+        }
+    }
+
+    function dedupeMenu(bm, types) {
+        if (!bm || !bm.code || !bm._threadsMap) {
+            return;
+        }
+        let removed = 0;
+        bm.code.getThreads().slice().forEach((thread) => {
+            const first = thread.getFirstBlock && thread.getFirstBlock();
+            if (first && types.has(first.type) && bm._threadsMap[first.type] && bm._threadsMap[first.type] !== thread) {
+                thread.destroy(false);
+                removed++;
+            }
+        });
+        if (removed) {
+            bm.align();
+        }
+    }
+
+    function installTips(tips) {
+        const E = window.Entry;
+        let box = null;
+        let timer = null;
+        let current = null;
+        const hide = () => {
+            clearTimeout(timer);
+            timer = null;
+            current = null;
+            if (box) {
+                box.style.display = 'none';
+            }
+        };
+        const show = (text, x, y) => {
+            if (!box) {
+                box = document.createElement('div');
+                box.className = 'efb-tip';
+                Object.assign(box.style, {
+                    position: 'fixed',
+                    zIndex: '100000',
+                    maxWidth: '300px',
+                    padding: '8px 10px',
+                    background: 'rgba(30, 30, 30, 0.94)',
+                    color: '#fff',
+                    fontSize: '12px',
+                    lineHeight: '1.5',
+                    borderRadius: '6px',
+                    pointerEvents: 'none',
+                    whiteSpace: 'pre-line',
+                    boxShadow: '0 2px 8px rgba(0, 0, 0, 0.3)',
+                    fontFamily: 'inherit',
+                });
+                document.body.appendChild(box);
+            }
+            box.textContent = text;
+            box.style.display = 'block';
+            const r = box.getBoundingClientRect();
+            let left = x + 14;
+            let top = y + 18;
+            if (left + r.width > window.innerWidth - 4) {
+                left = window.innerWidth - r.width - 4;
+            }
+            if (top + r.height > window.innerHeight - 4) {
+                top = y - r.height - 10;
+            }
+            box.style.left = left + 'px';
+            box.style.top = top + 'px';
+        };
+        // 마우스 아래의 블록 그림(g.block, id = 블록 id)에서 위로 올라가며 설명이 있는 블록을 찾는다
+        const blockUnder = (node) => {
+            const ws = E.getMainWS && E.getMainWS();
+            if (!ws || !node || !node.closest) {
+                return null;
+            }
+            const codes = [ws.blockMenu && ws.blockMenu.code, ws.board && ws.board.code];
+            for (let g = node.closest('g.block'); g; g = g.parentNode && g.parentNode.closest ? g.parentNode.closest('g.block') : null) {
+                for (const code of codes) {
+                    const block = code && code.findById && g.id ? code.findById(g.id) : null;
+                    if (block && tips[block.type]) {
+                        return block;
+                    }
+                }
+            }
+            return null;
+        };
+        document.addEventListener(
+            'mouseover',
+            (e) => {
+                if (!api.hidden || e.buttons) {
+                    hide();
+                    return;
+                }
+                let block = null;
+                try {
+                    block = blockUnder(e.target);
+                } catch (err) {
+                    block = null;
+                }
+                if (!block) {
+                    hide();
+                    return;
+                }
+                if (block === current) {
+                    return;
+                }
+                hide();
+                current = block;
+                const x = e.clientX;
+                const y = e.clientY;
+                timer = setTimeout(() => {
+                    if (current === block) {
+                        show(tips[block.type], x, y);
+                    }
+                }, 350);
+            },
+            true
+        );
+        document.addEventListener('mousedown', hide, true);
+        document.addEventListener('wheel', hide, { capture: true, passive: true });
     }
 
     function findHiddenBlocks(types) {

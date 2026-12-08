@@ -14,7 +14,7 @@
     if (window.__entryFreeBlocks) {
         return;
     }
-    const VERSION = '2.1.0';
+    const VERSION = '2.1.1';
     const api = { version: VERSION, slots: false, hardware: false, reason: '' };
     window.__entryFreeBlocks = api;
 
@@ -86,6 +86,8 @@
             ['BlockView._getMagnetsInThread', has(BV._getMagnetsInThread, 'magnet', 'getLastBlock')],
             ['BlockView._updateCloseBlock', has(BV._updateCloseBlock, 'magnetsOfThread', '_getMagnetsInThread')],
             ['BlockView.terminateDrag', has(BV.terminateDrag, 'magnetedBlockView', 'insertBlock')],
+            ['BlockView.bindPrev', has(BV.bindPrev, '_toLocalCoordinate', 'getNextBlock')],
+            ['BlockView.moveBy', typeof BV.moveBy === 'function'],
             ['Block.doInsert', has(BL.doInsert, '"basic"', '.insert(', '.replace(')],
             ['Block.replace', has(BL.replace, 'cut', 'getThread', 'replace')],
             ['Block.getBlockType', typeof BL.getBlockType === 'function'],
@@ -200,6 +202,28 @@
         originals._getMagnetsInThread = BV._getMagnetsInThread;
         originals.doInsert = BL.doInsert;
         originals.getCount = FB.getCount;
+        originals.bindPrev = BV.bindPrev;
+
+        // 엔트리는 명령 블록을 끼우기 전에 bindPrev 로 그 블록의 그림(SVG)을 대상 블록의 그림 안에 넣는다.
+        // 대상이 값 칸에 든 블록이면 그림이 서로의 안에 들어가 꼬이고, 다음 끌기에서
+        // HierarchyRequestError 로 끌기가 멈춘다. 값 칸에 든 블록 아래에는 아무것도 붙지 않으므로 건너뛴다.
+        BV.bindPrev = function (prevBlock) {
+            try {
+                if (
+                    api.slots &&
+                    prevBlock instanceof E.Block &&
+                    prevBlock !== this.block &&
+                    isValueSlot(prevBlock.thread) &&
+                    this.block &&
+                    this.block.getBlockType() === 'basic'
+                ) {
+                    return;
+                }
+            } catch (e) {
+                failSafe('slots', e);
+            }
+            return originals.bindPrev.apply(this, arguments);
+        };
 
         // 명령 블록 하나를 끌 때 값 칸(글자·숫자 칸, 판단 칸) 자석도 모은다.
         B.generateCodeMagnetMap = function () {
@@ -253,7 +277,9 @@
                         slot = targetBlock;
                     }
                     if (slot) {
+                        const old = slot._valueBlock;
                         const result = this.replace(targetBlock); // replace 는 targetBlock.getThread() 를 쓴다
+                        moveBumpedAway(old, slot);
                         afterDrop(this, slot);
                         return result;
                     }
@@ -262,7 +288,21 @@
                 failSafe('slots', e);
             }
             // 값 블록은 엔트리가 원래대로 넣고, 칸 종류가 다르면 알린다
+            let oldInSlot = null;
+            try {
+                const s0 = targetBlock && (isValueSlot(targetBlock) ? targetBlock : targetBlock.thread);
+                oldInSlot = isValueSlot(s0) ? s0._valueBlock : null;
+            } catch (e) {
+                oldInSlot = null;
+            }
             const result = originals.doInsert.apply(this, arguments);
+            try {
+                if (oldInSlot && oldInSlot !== this) {
+                    moveBumpedAway(oldInSlot, oldInSlot.thread);
+                }
+            } catch (e) {
+                /* 무시 */
+            }
             try {
                 if (api.slots && targetBlock && this.getBlockType() !== 'basic') {
                     const slot = isValueSlot(targetBlock) ? targetBlock : targetBlock.thread;
@@ -328,6 +368,41 @@
     ];
     const STOP_TYPES = ['stop_object', 'stop_run'];
     const CLONE_DELETE_TYPES = ['delete_clone'];
+
+    // 칸에서 밀려난 명령 블록은 엔트리가 30px 만 옮겨서 스크립트 위에 겹쳐 '붙은 것처럼' 보인다.
+    // 원래 스크립트 아래 빈 곳으로 옮긴다 (값 블록은 엔트리 동작 그대로).
+    function moveBumpedAway(old, slot) {
+        if (!old || !old.view || old.getBlockType() !== 'basic') {
+            return;
+        }
+        const E = window.Entry;
+        const board = old.view.getBoard && old.view.getBoard();
+        const hostView = slot && slot._blockView;
+        let top = hostView && hostView.svgGroup;
+        const blockGroup = board && board.svgBlockGroup;
+        while (top && top.parentNode && top.parentNode !== blockGroup) {
+            top = top.parentNode;
+        }
+        setTimeout(() => {
+            try {
+                if (!old.view || isValueSlot(old.thread) || !(old.thread instanceof E.Thread)) {
+                    return; // 다시 칸에 들어갔거나 지워짐
+                }
+                if (!top || !top.getBoundingClientRect) {
+                    return;
+                }
+                const scale = board.scale || 1;
+                const host = top.getBoundingClientRect();
+                const me = old.view.svgGroup.getBoundingClientRect();
+                const dx = (host.left - me.left) / scale;
+                const dy = (host.bottom + 16 - me.top) / scale;
+                old.view.moveBy(dx, dy, true);
+                old.view.dominate && old.view.dominate();
+            } catch (e) {
+                /* 위치만 못 옮김: 무시 */
+            }
+        }, 220); // 엔트리의 bumpAway(150ms) 다음
+    }
 
     let generalNoticeShown = false;
     const crossNoticeShown = {};

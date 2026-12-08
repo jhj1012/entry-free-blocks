@@ -8,8 +8,8 @@ from PIL import Image, ImageDraw, ImageFont
 ROOT = Path(__file__).resolve().parent.parent
 FONT = '/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc'
 CAPTIONS = {
-    1: ('컨테이너 칸에 명령 블록을 넣으세요', '오른쪽 위 패널에서 치즈 스틱·로보킷 컨테이너를 바로 놓을 수 있어요'),
-    2: ('명령 블록을 끌어다 칸에 놓기', '블록 메뉴에서, 보드에서, 칸에서 칸으로. 되돌리기도 됩니다'),
+    1: ('명령 블록을 값 칸에 끌어다 놓기', '블록 메뉴에서, 보드에서, 칸에서 칸으로. 되돌리기도 됩니다'),
+    2: ('하드웨어 없이 하드웨어 블록 쓰기', "하드웨어 분류의 '장치 없이 블록 고르기'에서 장치를 고르세요"),
 }
 W, H, BAND = 1280, 800, 100
 

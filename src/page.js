@@ -1,39 +1,27 @@
 /*
- * 엔트리 블록 컨테이너 도우미 - 페이지 스크립트 (MAIN world)
+ * Entry Free Blocks - 페이지 스크립트 (MAIN world)
  *
- * 엔트리 블록 편집기에서 명령 블록 하나를 "블록 컨테이너"(하드웨어 블록)의 값 칸에
- * 끌어다 놓을 수 있게 하고, 컨테이너 블록을 놓는 작은 패널을 추가한다.
- * 작품에는 평범한 엔트리 블록만 저장된다. 이 스크립트는 편집 도우미일 뿐이다.
+ * 1. 명령 블록 하나를 블록의 값 칸(숫자·글자 칸, 판단 칸)에 끌어다 놓을 수 있게 한다.
+ *    위험한 조합이면 놓은 뒤 경고를 띄운다.
+ * 2. 하드웨어 분류에 '장치 고르기' 버튼을 더해, 장치를 연결하지 않아도 고른 장치의 블록을 쓸 수 있게 한다.
  *
- * 모든 패치는 "덧붙이기"만 한다: 단일 명령 블록을 끌 때만 추가 동작을 하고,
- * 그 밖의 드래그는 원래 함수가 그대로 처리한다.
+ * 작품에는 평범한 엔트리 블록만 저장된다. 패치는 모두 덧붙이기만 한다:
+ * 단일 명령 블록을 끌 때만 추가 동작을 하고, 그 밖에는 원래 함수가 그대로 처리한다.
  */
 (function () {
     'use strict';
 
-    if (window.__entryBlockContainer) {
+    if (window.__entryFreeBlocks) {
         return;
     }
-    const VERSION = '1.0.0';
-    const api = { version: VERSION, enabled: false, reason: '' };
-    window.__entryBlockContainer = api;
+    const VERSION = '2.0.0';
+    const api = { version: VERSION, slots: false, hardware: false, reason: '' };
+    window.__entryFreeBlocks = api;
 
-    // 칸에 명령 블록을 받을 수 있는 컨테이너 블록 (칸 수는 'Block' 파라미터 수)
-    const CONTAINERS = {
-        roboid_cheese_neopixel_set_led_range_to_rgb: { slots: 7, label: '치즈 스틱' },
-        robokit_rs_set_dotmatrix_row: { slots: 16, label: '로보킷' },
-    };
-    const CONTINUE_TYPE = 'continue_repeat';
-
+    const TITLE = 'Entry Free Blocks';
     const originals = {};
-    let filtering = false; // 'string' 자석을 컨테이너 칸으로만 거를 때 true
-    let disabledByError = false;
 
-    function log(...args) {
-        console.info('[블록 컨테이너]', ...args);
-    }
-
-    // ---------------------------------------------------------------- 버전 확인
+    // ================================================================ 공통
 
     function src(fn) {
         try {
@@ -51,8 +39,37 @@
         return parts.every((p) => s.indexOf(p) !== -1);
     }
 
-    // 패치하는 메서드가 모두 있고 모양이 예상과 같은지 본다. 하나라도 다르면 이유를 돌려준다.
-    function checkVersion() {
+    // 경고는 저절로 사라지지 않고, 눌러야 닫힌다. 새 경고가 뜨면 이 확장의 이전 경고는 닫는다.
+    let lastToast = null;
+
+    function warn(message) {
+        try {
+            const toast = window.Entry && Entry.toast;
+            if (toast && toast.warning) {
+                if (lastToast && lastToast.parentNode) {
+                    lastToast.parentNode.removeChild(lastToast);
+                }
+                toast.warning(TITLE, message + ' (눌러서 닫기)', true); // true: 자동으로 사라지지 않음
+                const list = toast.toasts_;
+                lastToast = Array.isArray(list) && list.length ? list[list.length - 1] : null;
+                return;
+            }
+        } catch (e) {
+            /* 아래로 */
+        }
+        console.warn('[' + TITLE + '] ' + message);
+    }
+
+    function failSafe(feature, err) {
+        api[feature] = false;
+        api.reason = feature + ': ' + (err && err.message ? err.message : String(err));
+        console.warn('[' + TITLE + '] 오류가 나서 이 기능을 끕니다:', feature, err);
+        warn('오류가 나서 이 확장의 일부 기능을 껐어요. 페이지를 새로고침하면 다시 켜집니다.');
+    }
+
+    // ================================================================ 1. 값 칸에 명령 블록
+
+    function checkSlotVersion() {
         const E = window.Entry;
         if (!E || !E.Board || !E.BlockView || !E.Block || !E.FieldBlock) {
             return 'Entry 클래스 없음';
@@ -62,49 +79,29 @@
         const BL = E.Block.prototype;
         const FB = E.FieldBlock.prototype;
         const checks = [
-            ['Board.generateCodeMagnetMap', has(B.generateCodeMagnetMap, '_getCodeBlocks', '_magnetMap', 'magnet')],
-            ['Board._getCodeBlocks', has(B._getCodeBlocks, 'string', 'getThreads')],
-            ['Board._getFieldBlockMetaData', has(B._getFieldBlockMetaData, 'acceptType', 'startBlock', '_valueBlock')],
+            ['Board.generateCodeMagnetMap', has(B.generateCodeMagnetMap, '_getCodeBlocks', '_magnetMap')],
+            ['Board._getCodeBlocks', has(B._getCodeBlocks, 'string', 'boolean', 'getThreads')],
+            ['Board._getFieldBlockMetaData', has(B._getFieldBlockMetaData, 'acceptType', 'startBlock')],
             ['Board.getNearestMagnet', has(B.getNearestMagnet, '_magnetMap')],
-            ['Board.setMagnetedBlock', has(B.setMagnetedBlock, 'magneting')],
             ['BlockView._getMagnetsInThread', has(BV._getMagnetsInThread, 'magnet', 'getLastBlock')],
-            ['BlockView._updateCloseBlock', has(BV._updateCloseBlock, 'magnetsOfThread', '_getMagnetsInThread', 'getNearestMagnet')],
+            ['BlockView._updateCloseBlock', has(BV._updateCloseBlock, 'magnetsOfThread', '_getMagnetsInThread')],
             ['BlockView.terminateDrag', has(BV.terminateDrag, 'magnetedBlockView', 'insertBlock')],
             ['Block.doInsert', has(BL.doInsert, '"basic"', '.insert(', '.replace(')],
             ['Block.replace', has(BL.replace, 'cut', 'getThread', 'replace')],
             ['Block.getBlockType', typeof BL.getBlockType === 'function'],
             ['Block.getNextBlock', typeof BL.getNextBlock === 'function'],
             ['FieldBlock.replace', has(FB.replace, 'updateValueBlock', 'isPrimitive')],
-            ['FieldBlock.updateValueBlock', typeof FB.updateValueBlock === 'function'],
             ['FieldBlock.getCount', typeof FB.getCount === 'function'],
             ['FieldBlock.getThread', typeof FB.getThread === 'function'],
         ];
         const bad = checks.filter((c) => !c[1]).map((c) => c[0]);
-        if (bad.length) {
-            return '바뀐 메서드: ' + bad.join(', ');
-        }
-        for (const type in CONTAINERS) {
-            const schema = E.block && E.block[type];
-            if (!schema || !Array.isArray(schema.params)) {
-                return '블록 없음: ' + type;
-            }
-            const slots = schema.params.filter((p) => p && p.type === 'Block' && p.accept === 'string');
-            if (slots.length !== CONTAINERS[type].slots) {
-                return '칸 수가 바뀜: ' + type;
-            }
-        }
-        if (!E.block[CONTINUE_TYPE]) {
-            return '블록 없음: ' + CONTINUE_TYPE;
-        }
-        return '';
+        return bad.length ? '바뀐 메서드: ' + bad.join(', ') : '';
     }
 
-    // ---------------------------------------------------------------- 판정
-
-    // 컨테이너 칸에 넣을 수 있는 드래그인가: 명령 블록 하나 (아래 블록 없음, 안에 블록 없음).
-    // 끝 블록(이번 반복 건너뛰기 등)은 포함, 시작(모자) 블록은 제외.
+    // 끄는 블록이 명령 블록 하나인가 (아래 블록 없음, 안에 블록 없음, 시작 블록 아님).
+    // 안에 블록을 담는 블록(만약, 반복 등)은 칸 안에서 실행하면 탭이 멈추므로 제외한다.
     function isSingleCommandDrag(view) {
-        if (!api.enabled || !view) {
+        if (!api.slots || !view) {
             return false;
         }
         const block = view.block;
@@ -113,7 +110,7 @@
             return false;
         }
         if (magnet.string || magnet.boolean || magnet.param) {
-            return false; // 값 블록: 엔트리가 원래 처리
+            return false; // 값 블록은 엔트리가 원래대로 처리
         }
         if (!magnet.previous) {
             return false; // 시작 블록
@@ -125,7 +122,7 @@
             return false; // 블록 묶음
         }
         if (block.statements && block.statements.length) {
-            return false; // 만약, 반복 등
+            return false;
         }
         const schema = block._schema || {};
         if (schema.statements && schema.statements.length) {
@@ -134,29 +131,12 @@
         return true;
     }
 
-    // 값 칸(FieldBlock)이 컨테이너 블록의 칸인가
-    function isContainerSlot(fieldBlock) {
-        if (!fieldBlock || !(fieldBlock instanceof window.Entry.FieldBlock)) {
-            return false;
-        }
-        if (fieldBlock.acceptType !== 'string') {
-            return false;
-        }
-        const parent = fieldBlock._block;
-        return !!(parent && CONTAINERS[parent.type]);
-    }
-
-    // ---------------------------------------------------------------- 패치
-
-    function disable(err) {
-        if (disabledByError) {
-            return;
-        }
-        disabledByError = true;
-        api.enabled = false;
-        api.reason = '오류: ' + (err && err.message ? err.message : String(err));
-        console.warn('[블록 컨테이너] 오류가 나서 끕니다.', err);
-        showStatus('오류가 나서 칸에 넣기 기능을 껐어요. 새로고침하면 다시 켜집니다.', true);
+    function isValueSlot(fieldBlock) {
+        return !!(
+            fieldBlock &&
+            fieldBlock instanceof window.Entry.FieldBlock &&
+            (fieldBlock.acceptType === 'string' || fieldBlock.acceptType === 'boolean')
+        );
     }
 
     // generateCodeMagnetMap 의 정렬/구간 처리를 그대로 따라 한다.
@@ -186,308 +166,488 @@
         return metaData;
     }
 
-    function installPatches() {
+    function installSlotPatches() {
         const E = window.Entry;
         const B = E.Board.prototype;
         const BV = E.BlockView.prototype;
         const BL = E.Block.prototype;
         const FB = E.FieldBlock.prototype;
 
-        originals.getCount = FB.getCount;
         originals.generateCodeMagnetMap = B.generateCodeMagnetMap;
-        originals._getFieldBlockMetaData = B._getFieldBlockMetaData;
         originals._getMagnetsInThread = BV._getMagnetsInThread;
         originals.doInsert = BL.doInsert;
+        originals.getCount = FB.getCount;
 
-        // 1. 단일 명령 블록을 끌 때 'string' 자석(값 칸)도 모은다. (2. 컨테이너 칸만)
+        // 명령 블록 하나를 끌 때 값 칸(글자·숫자 칸, 판단 칸) 자석도 모은다.
         B.generateCodeMagnetMap = function () {
             const result = originals.generateCodeMagnetMap.apply(this, arguments);
             try {
-                const dragBlock = this.dragBlock;
-                if (this.code && this._magnetMap && isSingleCommandDrag(dragBlock)) {
-                    let metaData;
-                    filtering = true;
-                    try {
-                        metaData = this._getCodeBlocks(this.code, 'string');
-                    } finally {
-                        filtering = false;
-                    }
-                    this._magnetMap.string = buildMagnetList(metaData);
+                if (this.code && this._magnetMap && isSingleCommandDrag(this.dragBlock)) {
+                    this._magnetMap.string = buildMagnetList(this._getCodeBlocks(this.code, 'string'));
+                    this._magnetMap.boolean = buildMagnetList(this._getCodeBlocks(this.code, 'boolean'));
                 }
             } catch (e) {
-                filtering = false;
-                disable(e);
+                failSafe('slots', e);
             }
             return result;
         };
 
-        // 2. 위에서 모을 때만 컨테이너 칸이 아닌 자리를 뺀다. (재귀 호출에도 적용됨)
-        B._getFieldBlockMetaData = function () {
-            const result = originals._getFieldBlockMetaData.apply(this, arguments);
-            if (!filtering) {
-                return result;
-            }
-            return result.filter((m) => !m.startBlock || isContainerSlot(m.startBlock.thread));
-        };
-
-        // 1. 끄는 블록이 찾는 자석 종류에 'string' 을 맨 앞에 더한다 (칸 위에서는 칸이 먼저).
+        // 끄는 블록이 찾는 자석 종류에 값 칸을 맨 앞에 더한다 (칸 위에서는 칸이 먼저).
         BV._getMagnetsInThread = function () {
             const magnet = originals._getMagnetsInThread.apply(this, arguments);
             try {
                 if (isSingleCommandDrag(this)) {
-                    return Object.assign({ string: {} }, magnet);
+                    return Object.assign({ string: {}, boolean: {} }, magnet);
                 }
             } catch (e) {
-                disable(e);
+                failSafe('slots', e);
             }
             return magnet;
         };
 
-        // 3. 명령 블록을 컨테이너 칸의 블록 위에 놓으면 끼우기(insert) 대신 바꾸기(replace).
-        //    되돌리기/다시 실행은 칸을 가리키는 주소로 오므로 칸(FieldBlock) 자체가 올 수도 있다.
+        // 명령 블록을 값 칸에 놓으면 끼우기(insert) 대신 바꾸기(replace).
+        // 되돌리기/다시 실행은 칸 주소로 오므로 칸(FieldBlock) 자체가 올 수도 있다.
         BL.doInsert = function (targetBlock) {
             try {
-                if (api.enabled && targetBlock && targetBlock !== this && this.getBlockType() === 'basic') {
-                    if (targetBlock instanceof E.Block && isContainerSlot(targetBlock.thread)) {
-                        return this.replace(targetBlock);
+                if (api.slots && targetBlock && targetBlock !== this && this.getBlockType() === 'basic') {
+                    let slot = null;
+                    if (targetBlock instanceof E.Block && isValueSlot(targetBlock.thread)) {
+                        slot = targetBlock.thread;
+                    } else if (isValueSlot(targetBlock)) {
+                        slot = targetBlock;
                     }
-                    if (isContainerSlot(targetBlock)) {
-                        return this.replace(targetBlock); // replace 는 targetBlock.getThread() 를 쓴다
+                    if (slot) {
+                        const result = this.replace(targetBlock); // replace 는 targetBlock.getThread() 를 쓴다
+                        afterDrop(this, slot);
+                        return result;
                     }
                 }
             } catch (e) {
-                disable(e);
+                failSafe('slots', e);
             }
             return originals.doInsert.apply(this, arguments);
         };
 
-        // 4. 칸에 든 명령 블록의 '블록 수'를 1로 센다. 원래는 칸이면 늘 0이라
-        //    되돌리기/다시 실행 기록에 0이 들어가 블록이 빈 묶음으로 떨어져 나가지 못한다.
+        // 칸에 든 명령 블록을 1개로 센다. 원래는 칸이면 늘 0이라
+        // 되돌리기/다시 실행 기록에 0이 들어가 블록이 칸에서 떨어져 나가지 못한다.
         FB.getCount = function (block) {
             try {
-                if (
-                    api.enabled &&
-                    block &&
-                    block.thread === this && // 끌기 시작하면 칸은 이미 기본값 블록으로 바뀌어 있다
-                    isContainerSlot(this) &&
-                    block.getBlockType() === 'basic'
-                ) {
+                if (api.slots && block && block.thread === this && isValueSlot(this) && block.getBlockType() === 'basic') {
                     return 1;
                 }
             } catch (e) {
-                disable(e);
+                failSafe('slots', e);
             }
             return originals.getCount.apply(this, arguments);
         };
     }
 
-    // ---------------------------------------------------------------- 패널
+    // ---------------------------------------------------------------- 위험한 조합 경고
+    // 모두 엔트리에서 직접 실행해 확인한 동작 (README '주의할 점' 참고).
 
-    let panel = null;
-    let statusEl = null;
-    let placeCount = 0;
+    // 칸을 가진 블록(host)의 몇 번째 칸에 넣으면 문제가 되는가
+    const HOST_RULES = {
+        wait_until_true: { slots: [0], msg: "'~까지 기다리기'가 끝나지 않고, 넣은 블록이 매 프레임 실행돼요." },
+        repeat_while_true: {
+            slots: [0],
+            msg: "'~이 될 때까지' 반복이면 끝나지 않고(넣은 블록이 매번 실행됨), '~인 동안' 반복이면 한 번도 실행되지 않아요.",
+        },
+        repeat_basic: { slots: [0], msg: '반복 횟수가 0이 되어 안쪽 블록이 실행되지 않아요.' },
+        _if: { slots: [0], msg: '조건이 늘 거짓이 되어 안쪽 블록이 실행되지 않아요.' },
+        if_else: { slots: [0], msg: "조건이 늘 거짓이 되어 '아니면' 쪽만 실행돼요." },
+        locate_xy: { slots: [0, 1], msg: '위치가 숫자가 아니게 되어 오브젝트가 보이지 않게 될 수 있어요.' },
+        move_xy_time: { slots: [0], msg: '시간이 숫자가 아니게 되어 블록이 끝나지 않고, 오브젝트 위치가 사라질 수 있어요.' },
+        locate_xy_time: { slots: [0], msg: '시간이 숫자가 아니게 되어 블록이 끝나지 않고, 오브젝트 위치가 사라질 수 있어요.' },
+        rotate_by_time: { slots: [0], msg: '시간이 숫자가 아니게 되어 블록이 끝나지 않을 수 있어요.' },
+        direction_relative_duration: { slots: [0], msg: '시간이 숫자가 아니게 되어 블록이 끝나지 않을 수 있어요.' },
+    };
 
-    function showStatus(text, isError) {
-        if (!statusEl) {
-            return;
-        }
-        statusEl.textContent = text || '';
-        statusEl.style.display = text ? 'block' : 'none';
-        statusEl.style.color = isError ? '#c62828' : '#555';
-    }
+    // 칸에 넣는 블록 자체가 문제가 되는 경우
+    const WAITING_TYPES = [
+        'wait_second',
+        'wait_until_true',
+        'move_xy_time',
+        'locate_xy_time',
+        'rotate_by_time',
+        'direction_relative_duration',
+        'locate_object_time',
+        'dialog_time',
+        'ask_and_wait',
+        'sound_something_wait_with_block',
+        'sound_something_second_wait_with_block',
+        'sound_from_to_and_wait',
+    ];
+    const STOP_TYPES = ['stop_object', 'stop_run'];
+    const CLONE_DELETE_TYPES = ['delete_clone'];
 
-    function textParam(value) {
-        return { type: 'text', params: [value] };
-    }
+    let generalNoticeShown = false;
 
-    function containerJSON(type, withContinue) {
+    function isHardwareBlock(type) {
         const schema = window.Entry.block[type];
-        const params = schema.params.map((p) => (p && p.type === 'Block' ? textParam('') : null));
-        if (withContinue) {
-            const slots = params.map((p, i) => (p ? i : -1)).filter((i) => i >= 0);
-            params[slots[slots.length - 1]] = { type: CONTINUE_TYPE };
-        }
-        return { type, params };
+        return !!(schema && schema.category === 'arduino');
     }
 
-    // 보이는 보드 안에서, 지금 있는 블록들 아래의 빈 곳. 자리가 없으면 왼쪽 위.
-    function freeSpot(board) {
-        const scale = board.scale || 1;
-        const step = (placeCount++ % 6) * 24;
-        let top = 70;
-        try {
-            const off = board.offset();
-            const group = board.svgBlockGroup; // 블록은 여기 그려진다 (svgThreadGroup 은 비어 있음)
-            const rect = group && group.getBoundingClientRect();
-            if (rect && rect.height > 0) {
-                const below = rect.bottom - off.top + 30;
-                if (below > 0 && below < off.height - 80) {
-                    top = Math.max(top, below);
-                    placeCount = 0;
-                    return { x: 40 / scale, y: top / scale };
-                }
-            }
-        } catch (e) {
-            /* 기본 위치 사용 */
-        }
-        return { x: (40 + step) / scale, y: (top + step) / scale };
+    function slotIndexOf(slot) {
+        return slot._index; // 칸 주소(pointer)에 쓰이는 파라미터 번호
     }
 
-    function placeContainer(type, withContinue) {
+    function afterDrop(block, slot) {
+        const sm = window.Entry.stateManager;
+        if (sm && (sm.isRestore || sm._isRedoing)) {
+            return; // 되돌리기/다시 실행 중에는 알리지 않는다
+        }
+        const messages = [];
+        const host = slot._block;
+        const rule = host && HOST_RULES[host.type];
+        if (rule && rule.slots.indexOf(slotIndexOf(slot)) !== -1) {
+            messages.push(rule.msg);
+        }
+        const type = block.type;
+        if (WAITING_TYPES.indexOf(type) !== -1) {
+            messages.push('기다리는 블록은 칸 안에서 기다리지 않아요. 첫 단계만 실행하고 바로 넘어가요.');
+        }
+        if (STOP_TYPES.indexOf(type) !== -1) {
+            messages.push("칸 안의 멈추기 블록은 '이 코드'를 멈추지 못하고, '모든 코드'를 고르면 오류로 작품이 멈춰요.");
+        }
+        if (CLONE_DELETE_TYPES.indexOf(type) !== -1) {
+            messages.push('복제본이 칸 안에서 자신을 삭제하면 오류로 작품이 멈춰요.');
+        }
+        if (isHardwareBlock(type)) {
+            messages.push(
+                '장치가 연결되어 있지 않으면 이 하드웨어 블록이 끝나지 않고 매 프레임 다시 실행될 수 있어요. 그러면 그 칸을 가진 블록도 다음으로 넘어가지 않아요.'
+            );
+        }
+        if (messages.length) {
+            warn(messages.join(' '));
+        } else if (!generalNoticeShown) {
+            generalNoticeShown = true;
+            warn(
+                "명령 블록이 든 칸의 값은 '없음'이 돼요(숫자는 0이나 NaN, 글자는 'undefined', 판단은 거짓). 결과를 꼭 확인하세요."
+            );
+        }
+    }
+
+    // ================================================================ 2. 하드웨어 없이 하드웨어 블록
+
+    const HW_CATEGORY = 'arduino';
+    const PICK_TYPE = 'efb_hw_pick';
+    const CURRENT_TYPE = 'efb_hw_current';
+    let selectedName = null;
+    let hardwareNoticeShown = false;
+
+    function blockMenu() {
+        const ws = window.Entry.getMainWS && window.Entry.getMainWS();
+        return ws && ws.blockMenu;
+    }
+
+    function checkHardwareVersion() {
         const E = window.Entry;
-        try {
-            const ws = E.getMainWS && E.getMainWS();
-            const board = ws && ws.board;
-            if (!board || !board.code) {
-                showStatus('먼저 오브젝트를 선택하세요.', true);
-                return;
-            }
-            if (ws.getMode() !== E.Workspace.MODE_BOARD) {
-                showStatus('블록 코딩 모드에서만 쓸 수 있어요.', true);
-                return;
-            }
-            const block = containerJSON(type, withContinue);
-            const pos = freeSpot(board);
-            block.x = pos.x;
-            block.y = pos.y;
-            E.do('addThread', [block]);
-            showStatus('');
-        } catch (e) {
-            console.warn('[블록 컨테이너] 블록을 놓지 못했습니다.', e);
-            showStatus('블록을 놓지 못했어요: ' + (e && e.message), true);
+        const bm = blockMenu();
+        if (!E.HARDWARE_LIST || typeof E.HARDWARE_LIST !== 'object') {
+            return 'HARDWARE_LIST 없음';
         }
+        if (!bm) {
+            return '블록 메뉴 없음';
+        }
+        const needed = ['banClass', 'unbanClass', '_generateHwCode', 'reDraw', 'checkBanClass'];
+        const missing = needed.filter((n) => typeof bm[n] !== 'function');
+        if (missing.length) {
+            return '블록 메뉴 메서드 없음: ' + missing.join(', ');
+        }
+        if (!Array.isArray(bm._categoryData) || !bm._categoryData.find((c) => c.category === HW_CATEGORY)) {
+            return '하드웨어 분류 없음';
+        }
+        const button = E.block.arduino_open;
+        if (!button || button.skeleton !== 'basic_button') {
+            return '버튼 블록 모양이 바뀜';
+        }
+        if (typeof E.addEventListener !== 'function') {
+            return '이벤트 없음';
+        }
+        return '';
     }
 
-    function makeButton(text, title, onClick) {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.textContent = text;
-        b.title = title;
-        b.style.cssText =
-            'display:block;width:100%;margin:4px 0 0;padding:5px 8px;border:1px solid #c9d3e0;' +
-            'border-radius:6px;background:#fff;color:#333;font-size:12px;cursor:pointer;text-align:left;';
-        b.addEventListener('mouseenter', () => (b.style.background = '#eef4ff'));
-        b.addEventListener('mouseleave', () => (b.style.background = '#fff'));
-        b.addEventListener('click', onClick);
-        return b;
+    function modules() {
+        return Object.values(window.Entry.HARDWARE_LIST || {})
+            .filter((m) => m && m.name)
+            .map((m) => ({
+                name: m.name,
+                ko: (m.title && (m.title.ko || m.title.en)) || m.name,
+                en: (m.title && m.title.en) || '',
+            }))
+            .sort((a, b) => a.ko.localeCompare(b.ko, 'ko'));
     }
 
-    function buildPanel() {
-        const root = document.createElement('div');
-        root.id = 'entry-block-container-panel';
-        root.style.cssText =
-            'position:absolute;top:8px;right:64px;z-index:20;width:214px;padding:6px 8px 8px;' +
-            'background:rgba(255,255,255,0.96);border:1px solid #c9d3e0;border-radius:8px;' +
-            'box-shadow:0 2px 6px rgba(0,0,0,0.12);font:12px/1.4 "NanumGothic","Malgun Gothic",sans-serif;' +
-            'color:#333;user-select:none;';
-
-        const head = document.createElement('div');
-        head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;cursor:pointer;';
-        const title = document.createElement('b');
-        title.textContent = '블록 컨테이너';
-        const toggle = document.createElement('span');
-        toggle.textContent = '▾';
-        toggle.style.cssText = 'padding:0 2px;color:#666;';
-        head.appendChild(title);
-        head.appendChild(toggle);
-
-        const body = document.createElement('div');
-        body.appendChild(
-            makeButton('치즈 스틱 컨테이너 (7칸)', '빈 치즈 스틱 컨테이너를 놓습니다. 실행이 끝나면 이번 반복을 끝냅니다.', () =>
-                placeContainer('roboid_cheese_neopixel_set_led_range_to_rgb', false)
-            )
-        );
-        body.appendChild(
-            makeButton('로보킷 컨테이너 (16칸)', '빈 로보킷 컨테이너를 놓습니다. 실행 뒤 아래 블록으로 이어집니다.', () =>
-                placeContainer('robokit_rs_set_dotmatrix_row', false)
-            )
-        );
-        body.appendChild(
-            makeButton(
-                '치즈 스틱 + 이번 반복 건너뛰기',
-                '마지막 칸에 "이번 반복 건너뛰기"가 들어 있는 치즈 스틱 컨테이너를 놓습니다. 반복이 프레임을 기다리지 않습니다.',
-                () => placeContainer('roboid_cheese_neopixel_set_led_range_to_rgb', true)
-            )
-        );
-        const help = document.createElement('div');
-        help.style.cssText = 'margin-top:6px;color:#666;font-size:11px;';
-        help.textContent = '명령 블록을 하나씩 칸에 끌어다 놓으세요. 만약·반복 블록은 넣을 수 없어요.';
-        body.appendChild(help);
-
-        statusEl = document.createElement('div');
-        statusEl.style.cssText = 'display:none;margin-top:6px;font-size:11px;';
-        body.appendChild(statusEl);
-
-        let open = true;
-        head.addEventListener('click', () => {
-            open = !open;
-            body.style.display = open ? 'block' : 'none';
-            toggle.textContent = open ? '▾' : '▸';
-        });
-
-        // 패널 위 마우스 동작이 보드로 전달되지 않게
-        ['mousedown', 'touchstart', 'wheel', 'contextmenu'].forEach((t) =>
-            root.addEventListener(t, (e) => e.stopPropagation())
-        );
-
-        root.appendChild(head);
-        root.appendChild(body);
-        return { root, body };
+    function currentLabel() {
+        if (!selectedName) {
+            return '고른 장치: 없음';
+        }
+        const m = modules().find((x) => x.name === selectedName);
+        return '고른 장치: ' + (m ? m.ko : selectedName);
     }
 
-    function attachPanel() {
+    function defineMenuBlocks() {
         const E = window.Entry;
-        const ws = E.getMainWS && E.getMainWS();
-        const board = ws && ws.board;
-        const svg = board && board.svgDom && board.svgDom[0];
-        const host = svg && svg.parentElement; // .entryBoardWrapper
-        if (!host) {
+        const button = E.block.arduino_open;
+        const buttonText = (button.params && button.params[0]) || {};
+        E.block[PICK_TYPE] = {
+            color: button.color || '#eee',
+            skeleton: 'basic_button',
+            isNotFor: [],
+            params: [
+                {
+                    type: 'Text',
+                    text: '장치 없이 블록 고르기',
+                    color: buttonText.color || '#4f80ff',
+                    align: 'center',
+                },
+            ],
+            def: { type: PICK_TYPE },
+            events: { mousedown: [() => openPicker()] },
+            class: 'efb_hardware',
+        };
+        E.block[CURRENT_TYPE] = {
+            color: 'transparent',
+            skeleton: 'basic_text',
+            isNotFor: [],
+            params: [{ type: 'Text', text: currentLabel(), color: '#333', align: 'center', fontSize: 14 }],
+            def: { type: CURRENT_TYPE },
+            class: 'efb_hardware',
+        };
+    }
+
+    function ensureMenuEntries() {
+        const bm = blockMenu();
+        if (!bm || !Array.isArray(bm._categoryData)) {
             return false;
         }
-        if (panel && panel.root.isConnected && panel.root.parentElement === host) {
-            return true;
+        const cat = bm._categoryData.find((c) => c.category === HW_CATEGORY);
+        if (!cat || !Array.isArray(cat.blocks)) {
+            return false;
         }
-        if (!panel) {
-            panel = buildPanel();
+        if (cat.blocks.indexOf(PICK_TYPE) === -1) {
+            cat.blocks.unshift(PICK_TYPE, CURRENT_TYPE);
+            return true; // 새로 넣음: 다시 그려야 함
         }
-        if (getComputedStyle(host).position === 'static') {
-            host.style.position = 'relative';
-        }
-        host.appendChild(panel.root);
-        if (!api.enabled) {
-            panel.body.querySelectorAll('button').forEach((b) => (b.disabled = true));
-            showStatus(api.reason ? '엔트리가 바뀌어 이 확장을 쓸 수 없어요. 확장 업데이트를 기다려 주세요.' : '', true);
-        }
-        return true;
+        return false;
     }
 
-    // ---------------------------------------------------------------- 시작
-
-    function ready() {
-        const E = window.Entry;
-        return !!(E && E.Board && E.BlockView && E.Block && E.FieldBlock && E.block && E.getMainWS && E.getMainWS());
+    function redrawHardwareMenu() {
+        const bm = blockMenu();
+        if (!bm) {
+            return;
+        }
+        bm.hwCodeOutdated = true;
+        bm._generateHwCode(true);
+        bm.reDraw();
     }
 
-    function start() {
-        const reason = checkVersion();
-        if (reason) {
-            api.enabled = false;
-            api.reason = reason;
-            console.warn('[블록 컨테이너] 엔트리 버전이 달라 기능을 끕니다:', reason);
-        } else {
-            installPatches();
-            api.enabled = true;
-            log('켜짐 (v' + VERSION + ')');
+    // 엔트리가 하드웨어 메뉴를 새로 그릴 때(연결 상태가 바뀔 때)마다 고른 장치를 다시 보이게 한다.
+    function applySelection() {
+        const bm = blockMenu();
+        if (!bm || !api.hardware) {
+            return;
         }
-        attachPanel();
-        // 편집기가 보드를 다시 만들면 패널도 다시 붙인다.
+        ensureMenuEntries();
+        if (selectedName) {
+            bm.unbanClass(selectedName, true);
+        }
+        window.Entry.block[CURRENT_TYPE].params[0].text = currentLabel();
+        redrawHardwareMenu();
+    }
+
+    function selectModule(name) {
+        const bm = blockMenu();
+        if (!bm) {
+            return;
+        }
+        const connected = window.Entry.hw && window.Entry.hw.hwModule && window.Entry.hw.hwModule.name;
+        if (selectedName && selectedName !== name && selectedName !== connected) {
+            bm.banClass(selectedName, true);
+        }
+        selectedName = name || null;
+        applySelection();
+        if (selectedName && !hardwareNoticeShown) {
+            hardwareNoticeShown = true;
+            warn(
+                '장치가 연결되어 있지 않으면 많은 하드웨어 블록이 끝나지 않고 매 프레임 다시 실행돼요. ' +
+                    '그래서 그 블록의 칸에 든 블록도 매 프레임 실행되고, 코드는 다음 블록으로 넘어가지 않아요. ' +
+                    '장치가 연결되어 있으면 블록이 실제로 장치를 움직여요.'
+            );
+        }
+    }
+
+    // ---------------------------------------------------------------- 장치 고르기 창
+
+    let picker = null;
+
+    function closePicker() {
+        if (picker) {
+            picker.remove();
+            picker = null;
+            document.removeEventListener('keydown', onPickerKey, true);
+        }
+    }
+
+    function onPickerKey(e) {
+        if (e.key === 'Escape') {
+            e.stopPropagation();
+            closePicker();
+        }
+    }
+
+    function openPicker() {
+        closePicker();
+        const list = modules();
+
+        const overlay = document.createElement('div');
+        overlay.id = 'efb-hardware-picker';
+        overlay.style.cssText =
+            'position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,0.35);display:flex;' +
+            'align-items:center;justify-content:center;font:14px/1.4 "NanumGothic","Malgun Gothic",sans-serif;';
+        overlay.addEventListener('mousedown', (e) => {
+            if (e.target === overlay) {
+                closePicker();
+            }
+        });
+
+        const box = document.createElement('div');
+        box.style.cssText =
+            'width:360px;max-height:70vh;display:flex;flex-direction:column;background:#fff;border-radius:10px;' +
+            'box-shadow:0 8px 24px rgba(0,0,0,0.25);overflow:hidden;color:#333;';
+
+        const head = document.createElement('div');
+        head.style.cssText = 'padding:14px 16px 8px;font-weight:bold;font-size:15px;';
+        head.textContent = '하드웨어 블록 고르기';
+
+        const note = document.createElement('div');
+        note.style.cssText = 'padding:0 16px 8px;font-size:12px;color:#666;';
+        note.textContent = '고른 장치의 블록이 하드웨어 분류에 나타나요. 장치를 연결하지 않아도 됩니다.';
+
+        const search = document.createElement('input');
+        search.type = 'search';
+        search.placeholder = '장치 이름 검색 (' + list.length + '개)';
+        search.style.cssText =
+            'margin:0 16px 8px;padding:7px 10px;border:1px solid #c9d3e0;border-radius:6px;font-size:14px;outline:none;';
+
+        const ul = document.createElement('div');
+        ul.style.cssText = 'overflow-y:auto;border-top:1px solid #eee;flex:1;';
+
+        function item(label, sub, name) {
+            const row = document.createElement('div');
+            row.style.cssText =
+                'padding:8px 16px;cursor:pointer;display:flex;justify-content:space-between;gap:8px;' +
+                (name === selectedName ? 'background:#eef4ff;font-weight:bold;' : '');
+            const a = document.createElement('span');
+            a.textContent = label;
+            const b = document.createElement('span');
+            b.textContent = sub;
+            b.style.cssText = 'color:#999;font-size:12px;';
+            row.appendChild(a);
+            row.appendChild(b);
+            row.addEventListener('mouseenter', () => (row.style.background = '#f3f6fb'));
+            row.addEventListener('mouseleave', () => (row.style.background = name === selectedName ? '#eef4ff' : ''));
+            row.addEventListener('click', () => {
+                closePicker();
+                selectModule(name);
+            });
+            return row;
+        }
+
+        function render() {
+            const q = search.value.trim().toLowerCase();
+            ul.textContent = '';
+            if (!q) {
+                ul.appendChild(item('고르지 않음 (하드웨어 블록 숨기기)', '', null));
+            }
+            list.filter((m) => !q || m.ko.toLowerCase().includes(q) || m.en.toLowerCase().includes(q) || m.name.toLowerCase().includes(q))
+                .forEach((m) => ul.appendChild(item(m.ko, m.en && m.en !== m.ko ? m.en : '', m.name)));
+        }
+        search.addEventListener('input', render);
+        render();
+
+        box.appendChild(head);
+        box.appendChild(note);
+        box.appendChild(search);
+        box.appendChild(ul);
+        overlay.appendChild(box);
+        // 편집기 단축키로 새지 않게
+        ['keydown', 'keyup', 'keypress'].forEach((t) => box.addEventListener(t, (e) => e.stopPropagation()));
+        document.body.appendChild(overlay);
+        document.addEventListener('keydown', onPickerKey, true);
+        picker = overlay;
+        setTimeout(() => search.focus(), 0);
+    }
+
+    function installHardware() {
+        defineMenuBlocks();
+        window.Entry.addEventListener('hwChanged', () => {
+            // 엔트리 자신의 hwChanged 처리(모든 하드웨어 숨기기)가 끝난 뒤에 다시 적용
+            setTimeout(() => {
+                try {
+                    applySelection();
+                } catch (e) {
+                    failSafe('hardware', e);
+                }
+            }, 0);
+        });
+        applySelection();
+        // 편집기가 블록 메뉴를 다시 만들면 버튼을 다시 넣는다.
         setInterval(() => {
             try {
-                attachPanel();
+                if (api.hardware && ensureMenuEntries()) {
+                    applySelection();
+                }
             } catch (e) {
                 /* 무시 */
             }
         }, 2000);
+    }
+
+    // ================================================================ 시작
+
+    function ready() {
+        const E = window.Entry;
+        return !!(
+            E &&
+            E.Board &&
+            E.BlockView &&
+            E.Block &&
+            E.FieldBlock &&
+            E.block &&
+            E.getMainWS &&
+            E.getMainWS() &&
+            E.getMainWS().blockMenu
+        );
+    }
+
+    function start() {
+        const reasons = [];
+        const slotReason = checkSlotVersion();
+        if (slotReason) {
+            reasons.push('값 칸: ' + slotReason);
+        } else {
+            installSlotPatches();
+            api.slots = true;
+        }
+        const hwReason = checkHardwareVersion();
+        if (hwReason) {
+            reasons.push('하드웨어: ' + hwReason);
+        } else {
+            api.hardware = true;
+            try {
+                installHardware();
+            } catch (e) {
+                failSafe('hardware', e);
+            }
+        }
+        api.reason = reasons.join(' / ');
+        if (reasons.length) {
+            console.warn('[' + TITLE + '] 엔트리가 바뀌어 일부 기능을 끕니다:', api.reason);
+            warn('엔트리가 업데이트되어 이 확장의 일부 기능을 껐어요. 확장 업데이트를 기다려 주세요.');
+        } else {
+            console.info('[' + TITLE + '] 켜짐 (v' + VERSION + ')');
+        }
     }
 
     // 편집기(Entry)가 준비될 때까지 가볍게 확인한다.
@@ -497,7 +657,7 @@
             try {
                 start();
             } catch (e) {
-                console.warn('[블록 컨테이너] 시작하지 못했습니다.', e);
+                console.warn('[' + TITLE + '] 시작하지 못했습니다.', e);
             }
         }
     }, 1000);

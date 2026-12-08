@@ -16,8 +16,11 @@ W, H, BAND = 1280, 800, 100
 
 def compose(n):
     raw = Image.open(ROOT / 'store' / f'raw-{n}.jpg').convert('RGB')
-    # 무대 왼쪽 일부를 빼고 1280 x 700 만큼 자른다
-    crop = raw.crop((160, 0, 160 + W, H - BAND))
+    # 높이를 700 에 맞춰 줄인 뒤, 왼쪽(무대 쪽)을 잘라 1280 x 700 을 만든다
+    h = H - BAND
+    scaled = raw.resize((round(raw.width * h / raw.height), h), Image.LANCZOS)
+    left = max(0, scaled.width - W)
+    crop = scaled.crop((left, 0, left + W, h))
     out = Image.new('RGB', (W, H), (31, 42, 68))
     out.paste(crop, (0, BAND))
     d = ImageDraw.Draw(out)

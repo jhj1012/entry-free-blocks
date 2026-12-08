@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Entry Free Blocks",
   "short_name": "Entry Free Blocks",
-  "version": "2.2.1",
+  "version": "2.2.2",
   "description": "엔트리 블록 편집기에서 명령 블록을 값 칸에 끌어다 놓고, 숨은 블록과 하드웨어 블록 같은 숨은 기능을 블록 메뉴에 보여 줍니다.",
   "icons": {
     "16": "icons/icon16.png",

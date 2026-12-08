@@ -14,7 +14,7 @@
     if (window.__entryFreeBlocks) {
         return;
     }
-    const VERSION = '2.2.1';
+    const VERSION = '2.2.2';
     const api = { version: VERSION, slots: false, hardware: false, hidden: false, reason: '' };
     window.__entryFreeBlocks = api;
 
@@ -756,7 +756,7 @@
     // ================================================================ 3. 숨은 블록
     // 엔트리에 정의되어 있지만 블록 메뉴에 없는 블록 가운데 일반 작품에서 동작하는 것.
     // 이 블록들에는 글자(template)가 없어 빈 모양으로 그려지므로, 동작(func)에 맞춰 글자를 붙인다.
-    // new: 보이는 블록에 없는 동작 / old: 보이는 블록과 같은 일을 하는 옛 블록 (회색으로 표시)
+    // new: 보이는 블록에 없는 동작 / old: 보이는 블록과 같은 일을 하는 옛 블록
 
     const N10 = () => ({ type: 'number', params: ['10'] });
     const HIDDEN_BLOCKS = [
@@ -815,9 +815,7 @@
             "'기다리지 않고 계속 반복하기'는 반복마다 프레임을 기다리지 않아요. 안에서 빠져나오는 블록이 없으면 끝없이 돌아 브라우저 탭이 멈춰요.",
         hidden_loop: "'실행하지 않기' 안의 블록은 실행되지 않아요.",
     };
-    const OLD_COLOR = '#9e9e9e';
-    const OLD_LINE = '#7a7a7a';
-    // 숨은 블록은 그 분류의 보이는 블록 색을 어둡게 해서 칠한다
+    // 숨은 블록: 그 분류 색의 채도를 낮춘 색 / 옛 블록: 그 분류 색을 어둡게 한 색
     const CATEGORY_REF = {
         flow: 'repeat_basic',
         moving: 'move_direction',
@@ -828,6 +826,7 @@
         calc: 'calc_basic',
     };
     const DARKEN = 0.72;
+    const DESATURATE = 0.4;
     const placeWarned = {};
 
     // 마우스를 올리면 보이는 설명 (블록 도움말에도 들어감)
@@ -879,8 +878,22 @@
     };
     const HEADING_TIPS = {
         new: "엔트리에 들어 있지만 블록 메뉴에 없던 블록입니다 (Entry Free Blocks).\n확장이 없는 편집기에서는 글자 없이 보이지만 실행은 똑같이 됩니다.\n엔트리파이선으로는 바꿀 수 없습니다.",
-        old: '지금 블록 메뉴의 블록과 같은 일을 하는 예전 블록입니다 (Entry Free Blocks).\n회색은 이 확장이 표시한 색이며 작품에는 저장되지 않습니다.',
+        old: '지금 블록 메뉴의 블록과 같은 일을 하는 예전 블록입니다 (Entry Free Blocks).\n색은 이 확장이 표시한 것이며 작품에는 저장되지 않습니다.',
     };
+
+    function desaturate(hex, f) {
+        const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
+        if (!m) {
+            return null;
+        }
+        const n = parseInt(m[1], 16);
+        const rgb = [16, 8, 0].map((sh) => ((n >> sh) & 255) / 255);
+        const max = Math.max(...rgb);
+        const min = Math.min(...rgb);
+        const l = (max + min) / 2;
+        // 밝기는 그대로 두고 회색(같은 밝기) 쪽으로 당긴다
+        return '#' + rgb.map((c) => Math.round((l + (c - l) * f) * 255).toString(16).padStart(2, '0')).join('');
+    }
 
     function darken(hex, f) {
         const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
@@ -966,23 +979,19 @@
                     }
                 });
             }
-            if (spec.kind === 'old') {
-                schema.color = OLD_COLOR;
-                schema.outerLine = OLD_LINE;
-            } else {
-                const ref = E.block[CATEGORY_REF[spec.cat]];
-                const color = darken(ref && ref.color, DARKEN);
-                if (color) {
-                    schema.color = color;
-                    schema.outerLine = darken(ref.outerLine, DARKEN) || darken(color, 0.8);
-                    schema.params.forEach((param) => {
-                        if (param && param.type === 'Text') {
-                            param.color = '#ffffff'; // 어두운 바탕 위 글자
-                        } else if (param && param.type === 'Indicator') {
-                            delete param.color; // 회색 원 대신 블록 색에 맞춘 기본 원
-                        }
-                    });
-                }
+            const ref = E.block[CATEGORY_REF[spec.cat]];
+            const shade = spec.kind === 'old' ? (hex) => darken(hex, DARKEN) : (hex) => desaturate(hex, DESATURATE);
+            const color = shade(ref && ref.color);
+            if (color) {
+                schema.color = color;
+                schema.outerLine = shade(ref.outerLine) || darken(color, 0.8);
+                schema.params.forEach((param) => {
+                    if (param && param.type === 'Text') {
+                        param.color = '#ffffff'; // 엔트리 블록처럼 흰 글자
+                    } else if (param && param.type === 'Indicator') {
+                        delete param.color; // 회색 원 대신 블록 색에 맞춘 기본 원
+                    }
+                });
             }
             if (window.Lang && Lang.Helper && HIDDEN_TIPS[spec.type]) {
                 Lang.Helper[spec.type] = HIDDEN_TIPS[spec.type];
@@ -1145,27 +1154,57 @@
             box.style.left = left + 'px';
             box.style.top = top + 'px';
         };
-        // 마우스 아래의 블록 그림(g.block, id = 블록 id)에서 위로 올라가며 설명이 있는 블록을 찾는다
-        const blockUnder = (node) => {
+        // 블록 그림(g.block = view.svgGroup) -> 블록. code.findById 는 블록 메뉴에서 맞지 않을 때가 있어
+        // (측정) 블록 메뉴와 보드의 블록 목록에서 직접 짝을 만든다. 모르는 그림을 만나면 다시 만든다.
+        let viewMap = new WeakMap();
+        let builtAt = 0;
+        const rebuild = () => {
+            viewMap = new WeakMap();
+            builtAt = Date.now();
             const ws = E.getMainWS && E.getMainWS();
-            if (!ws || !node || !node.closest) {
+            [ws && ws.blockMenu && ws.blockMenu.code, ws && ws.board && ws.board.code].forEach((code) => {
+                if (code && code.getBlockList) {
+                    code.getBlockList().forEach((b) => {
+                        if (b && b.view && b.view.svgGroup) {
+                            viewMap.set(b.view.svgGroup, b);
+                        }
+                    });
+                }
+            });
+        };
+        const blockOf = (g) => {
+            let b = viewMap.get(g);
+            if (!b && Date.now() - builtAt > 300) {
+                rebuild();
+                b = viewMap.get(g);
+            }
+            return b;
+        };
+        // 마우스 아래의 블록 그림에서 위로 올라가며 설명이 있는 블록을 찾는다
+        const blockUnder = (node) => {
+            if (!node || !node.closest) {
                 return null;
             }
-            const codes = [ws.blockMenu && ws.blockMenu.code, ws.board && ws.board.code];
             for (let g = node.closest('g.block'); g; g = g.parentNode && g.parentNode.closest ? g.parentNode.closest('g.block') : null) {
-                for (const code of codes) {
-                    const block = code && code.findById && g.id ? code.findById(g.id) : null;
-                    if (block && tips[block.type]) {
-                        return block;
-                    }
+                const block = blockOf(g);
+                if (block && tips[block.type]) {
+                    return block;
                 }
             }
             return null;
+        };
+        // 엔트리는 블록 메뉴를 자주 다시 그려서(하드웨어 연결 확인 등) 마우스가 가만히 있어도 블록 밖으로 나갔다가
+        // 곧바로 다시 들어온 것처럼 이벤트가 온다(측정). 블록 밖 이벤트는 잠깐 기다렸다가 숨긴다.
+        let hideTimer = null;
+        const cancelHide = () => {
+            clearTimeout(hideTimer);
+            hideTimer = null;
         };
         document.addEventListener(
             'mouseover',
             (e) => {
                 if (!api.hidden || e.buttons) {
+                    cancelHide();
                     hide();
                     return;
                 }
@@ -1176,9 +1215,15 @@
                     block = null;
                 }
                 if (!block) {
-                    hide();
+                    if (current && !hideTimer) {
+                        hideTimer = setTimeout(() => {
+                            hideTimer = null;
+                            hide();
+                        }, 150);
+                    }
                     return;
                 }
+                cancelHide();
                 if (block === current) {
                     return;
                 }
@@ -1194,7 +1239,14 @@
             },
             true
         );
-        document.addEventListener('mousedown', hide, true);
+        document.addEventListener(
+            'mousedown',
+            () => {
+                cancelHide();
+                hide();
+            },
+            true
+        );
         document.addEventListener('wheel', hide, { capture: true, passive: true });
     }
 

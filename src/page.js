@@ -284,7 +284,11 @@
 
     function isHardwareBlock(type) {
         const schema = window.Entry.block[type];
-        return !!(schema && schema.category === 'arduino');
+        if (!schema) {
+            return false;
+        }
+        // 엔트리는 블록 분류를 isFor 에 'category_<분류>' 로 적는다 (하드웨어 분류 = arduino)
+        return (schema.isFor || []).indexOf('category_arduino') !== -1 || schema.category === 'arduino';
     }
 
     function slotIndexOf(slot) {
@@ -368,8 +372,9 @@
     }
 
     function modules() {
+        const seen = new Set(); // 같은 장치가 여러 번 들어 있기도 하다 (이름이 같으면 블록도 같음)
         return Object.values(window.Entry.HARDWARE_LIST || {})
-            .filter((m) => m && m.name)
+            .filter((m) => m && m.name && !seen.has(m.name) && seen.add(m.name))
             .map((m) => ({
                 name: m.name,
                 ko: (m.title && (m.title.ko || m.title.en)) || m.name,
@@ -393,6 +398,7 @@
         E.block[PICK_TYPE] = {
             color: button.color || '#eee',
             skeleton: 'basic_button',
+            template: '%1',
             isNotFor: [],
             params: [
                 {
@@ -409,6 +415,7 @@
         E.block[CURRENT_TYPE] = {
             color: 'transparent',
             skeleton: 'basic_text',
+            template: '%1',
             isNotFor: [],
             params: [{ type: 'Text', text: currentLabel(), color: '#333', align: 'center', fontSize: 14 }],
             def: { type: CURRENT_TYPE },

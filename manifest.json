@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Entry Free Blocks",
   "short_name": "Entry Free Blocks",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "엔트리 블록 편집기에서 명령 블록을 값 칸에 끌어다 놓고, 하드웨어 없이 하드웨어 블록을 쓸 수 있게 해 줍니다.",
   "icons": {
     "16": "icons/icon16.png",

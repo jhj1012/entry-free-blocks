@@ -2,7 +2,7 @@
 
     python3 scripts/build.py
 
-결과: dist/entry-free-blocks-<버전>.zip (manifest.json 이 zip 의 맨 위에 있음)
+결과: dist/entry-free-blocks.zip (manifest.json 이 zip 의 맨 위에 있음)
 """
 import json
 import sys
@@ -28,7 +28,7 @@ def main():
 
     dist = ROOT / 'dist'
     dist.mkdir(exist_ok=True)
-    out = dist / f'entry-free-blocks-{version}.zip'
+    out = dist / 'entry-free-blocks.zip'  # 이름 고정: 압축을 풀면 늘 같은 폴더 (버전은 manifest 에)
     with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
         for name in FILES:
             z.write(ROOT / name, name)

@@ -14,7 +14,7 @@
     if (window.__entryFreeBlocks) {
         return;
     }
-    const VERSION = '2.0.0';
+    const VERSION = '2.1.0';
     const api = { version: VERSION, slots: false, hardware: false, reason: '' };
     window.__entryFreeBlocks = api;
 
@@ -131,6 +131,29 @@
         return true;
     }
 
+    // 값 블록을 끌 때, 원래 갈 수 없는 쪽 칸 종류: 판단 블록 -> 'string'(숫자·글자 칸), 숫자·글자 블록 -> 'boolean'
+    function crossSlotType(view) {
+        if (!api.slots || !view || !view.magnet || view.magnet.param) {
+            return null;
+        }
+        const m = view.magnet;
+        if (m.boolean && !m.string) {
+            return 'string';
+        }
+        if (m.string && !m.boolean) {
+            return 'boolean';
+        }
+        return null;
+    }
+
+    function valueKindOf(block) {
+        const m = block && block.view && block.view.magnet;
+        if (!m) {
+            return null;
+        }
+        return m.boolean ? 'boolean' : m.string ? 'string' : null;
+    }
+
     function isValueSlot(fieldBlock) {
         return !!(
             fieldBlock &&
@@ -182,9 +205,17 @@
         B.generateCodeMagnetMap = function () {
             const result = originals.generateCodeMagnetMap.apply(this, arguments);
             try {
-                if (this.code && this._magnetMap && isSingleCommandDrag(this.dragBlock)) {
-                    this._magnetMap.string = buildMagnetList(this._getCodeBlocks(this.code, 'string'));
-                    this._magnetMap.boolean = buildMagnetList(this._getCodeBlocks(this.code, 'boolean'));
+                if (this.code && this._magnetMap) {
+                    if (isSingleCommandDrag(this.dragBlock)) {
+                        this._magnetMap.string = buildMagnetList(this._getCodeBlocks(this.code, 'string'));
+                        this._magnetMap.boolean = buildMagnetList(this._getCodeBlocks(this.code, 'boolean'));
+                    } else {
+                        // 판단 블록은 숫자·글자 칸에도, 숫자·글자 블록은 판단 칸에도
+                        const cross = crossSlotType(this.dragBlock);
+                        if (cross && !this._magnetMap[cross]) {
+                            this._magnetMap[cross] = buildMagnetList(this._getCodeBlocks(this.code, cross));
+                        }
+                    }
                 }
             } catch (e) {
                 failSafe('slots', e);
@@ -198,6 +229,11 @@
             try {
                 if (isSingleCommandDrag(this)) {
                     return Object.assign({ string: {}, boolean: {} }, magnet);
+                }
+                const cross = crossSlotType(this);
+                if (cross && !magnet[cross]) {
+                    // 원래 종류의 칸을 먼저 찾고, 없으면 다른 종류의 칸
+                    return Object.assign({}, magnet, { [cross]: {} });
                 }
             } catch (e) {
                 failSafe('slots', e);
@@ -225,7 +261,20 @@
             } catch (e) {
                 failSafe('slots', e);
             }
-            return originals.doInsert.apply(this, arguments);
+            // 값 블록은 엔트리가 원래대로 넣고, 칸 종류가 다르면 알린다
+            const result = originals.doInsert.apply(this, arguments);
+            try {
+                if (api.slots && targetBlock && this.getBlockType() !== 'basic') {
+                    const slot = isValueSlot(targetBlock) ? targetBlock : targetBlock.thread;
+                    const kind = valueKindOf(this);
+                    if (isValueSlot(slot) && kind && kind !== slot.acceptType) {
+                        afterCrossDrop(kind);
+                    }
+                }
+            } catch (e) {
+                /* 알림만 실패: 무시 */
+            }
+            return result;
         };
 
         // 칸에 든 명령 블록을 1개로 센다. 원래는 칸이면 늘 0이라
@@ -281,6 +330,23 @@
     const CLONE_DELETE_TYPES = ['delete_clone'];
 
     let generalNoticeShown = false;
+    const crossNoticeShown = {};
+
+    // 판단 값 <-> 숫자·글자 값 (엔트리에서 직접 확인한 동작). 종류마다 한 번씩 알린다.
+    function afterCrossDrop(kind) {
+        const sm = window.Entry.stateManager;
+        if ((sm && (sm.isRestore || sm._isRedoing)) || crossNoticeShown[kind]) {
+            return;
+        }
+        crossNoticeShown[kind] = true;
+        if (kind === 'boolean') {
+            warn(
+                "숫자·글자 칸에 넣은 판단 값은 블록마다 다르게 쓰여요. 참이 1이 되기도 하고(예: 더하기) 0이 되기도 하며(예: 움직이기), 글자로는 'true'/'false'가 돼요."
+            );
+        } else {
+            warn("판단 칸에 넣은 숫자·글자 값은 0, '0', 빈 글자이면 거짓이고, 그 밖의 숫자와 글자는 모두 참이에요.");
+        }
+    }
 
     function isHardwareBlock(type) {
         const schema = window.Entry.block[type];

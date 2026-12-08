@@ -317,7 +317,7 @@
         let top = 70;
         try {
             const off = board.offset();
-            const group = board.svgThreadGroup || board.svgBlockGroup;
+            const group = board.svgBlockGroup; // 블록은 여기 그려진다 (svgThreadGroup 은 비어 있음)
             const rect = group && group.getBoundingClientRect();
             if (rect && rect.height > 0) {
                 const below = rect.bottom - off.top + 30;
@@ -376,7 +376,7 @@
         const root = document.createElement('div');
         root.id = 'entry-block-container-panel';
         root.style.cssText =
-            'position:absolute;top:8px;right:64px;z-index:20;width:190px;padding:6px 8px 8px;' +
+            'position:absolute;top:8px;right:64px;z-index:20;width:214px;padding:6px 8px 8px;' +
             'background:rgba(255,255,255,0.96);border:1px solid #c9d3e0;border-radius:8px;' +
             'box-shadow:0 2px 6px rgba(0,0,0,0.12);font:12px/1.4 "NanumGothic","Malgun Gothic",sans-serif;' +
             'color:#333;user-select:none;';

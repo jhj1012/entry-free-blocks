@@ -14,8 +14,8 @@
     if (window.__entryFreeBlocks) {
         return;
     }
-    const VERSION = '2.1.1';
-    const api = { version: VERSION, slots: false, hardware: false, reason: '' };
+    const VERSION = '2.2.0';
+    const api = { version: VERSION, slots: false, hardware: false, hidden: false, reason: '' };
     window.__entryFreeBlocks = api;
 
     const TITLE = 'Entry Free Blocks';
@@ -752,6 +752,230 @@
         }, 2000);
     }
 
+
+    // ================================================================ 3. 숨은 블록
+    // 엔트리에 정의되어 있지만 블록 메뉴에 없는 블록 가운데 일반 작품에서 동작하는 것.
+    // 이 블록들에는 글자(template)가 없어 빈 모양으로 그려지므로, 동작(func)에 맞춰 글자를 붙인다.
+    // new: 보이는 블록에 없는 동작 / old: 보이는 블록과 같은 일을 하는 옛 블록 (회색으로 표시)
+
+    const N10 = () => ({ type: 'number', params: ['10'] });
+    const HIDDEN_BLOCKS = [
+        // 흐름
+        { type: 'ai_repeat_until_reach', cat: 'flow', kind: 'new', tpl: '기다리지 않고 계속 반복하기 %1', params: 1 },
+        { type: 'hidden_loop', cat: 'flow', kind: 'new', tpl: '실행하지 않기 %2', params: 2 }, // %1 은 사이트에 없는 그림
+        { type: 'hidden', cat: 'flow', kind: 'new', tpl: '메모: %1 %2', params: 2, def: ['여기에 적기', null] },
+        { type: 'stop_run', cat: 'flow', kind: 'new', tpl: '작품 정지하기 %1', params: 1 },
+        // 움직임
+        { type: 'rotate_by_angle', cat: 'moving', kind: 'old', tpl: '방향을 %1 만큼 회전하기 %2', params: 2, def: [N10, null] },
+        { type: 'rotate_by_angle_dropdown', cat: 'moving', kind: 'old', tpl: '방향을 %1 만큼 회전하기 %2', params: 2 },
+        { type: 'rotate_direction', cat: 'moving', kind: 'old', tpl: '이동 방향을 %1 만큼 회전하기 %2', params: 2, def: [N10, null] },
+        { type: 'see_angle', cat: 'moving', kind: 'old', tpl: '이동 방향을 %1 (으)로 정하기 %2', params: 2, def: [N10, null] },
+        { type: 'see_angle_direction', cat: 'moving', kind: 'old', tpl: '모양이 %1 방향을 보게 하기 %2', params: 2, def: [N10, null] },
+        { type: 'see_direction', cat: 'moving', kind: 'old', tpl: '%1 쪽 바라보기 %2', params: 2 },
+        { type: 'flip_arrow_horizontal', cat: 'moving', kind: 'old', tpl: '이동 방향 뒤집기 %1', params: 1 },
+        // 생김새
+        { type: 'change_scale_percent', cat: 'looks', kind: 'new', tpl: '크기를 %1 % 만큼 바꾸기 (곱하기) %2', params: 2, def: [N10, null] },
+        { type: 'change_to_nth_shape', cat: 'looks', kind: 'old', tpl: '%1 모양으로 바꾸기 %2', params: 2 },
+        { type: 'set_effect', cat: 'looks', kind: 'old', tpl: '%1 효과를 %2 (으)로 정하기 %3', params: 3, def: [null, N10, null] },
+        { type: 'set_entity_effect', cat: 'looks', kind: 'old', tpl: '%1 효과를 %2 (으)로 정하기 %3', params: 3, def: [null, N10, null] },
+        { type: 'set_effect_amount', cat: 'looks', kind: 'old', tpl: '%1 효과를 %2 만큼 바꾸기 %3', params: 3, def: [null, N10, null] },
+        { type: 'set_scale_percent', cat: 'looks', kind: 'old', tpl: '크기를 %1 % 로 정하기 %2', params: 2, def: [() => ({ type: 'number', params: ['100'] }), null] },
+        // 붓
+        { type: 'change_opacity', cat: 'brush', kind: 'old', tpl: '붓의 불투명도를 %1 만큼 바꾸기 %2', params: 2, def: [N10, null] },
+        { type: 'set_opacity', cat: 'brush', kind: 'old', tpl: '붓의 불투명도를 %1 (으)로 정하기 %2', params: 2, def: [() => ({ type: 'number', params: ['50'] }), null] },
+        // 소리
+        { type: 'sound_something', cat: 'sound', kind: 'old', tpl: '%1 재생하기 %2', params: 2 },
+        { type: 'sound_something_second', cat: 'sound', kind: 'old', tpl: '%1 %2 초 재생하기 %3', params: 3, def: [null, () => ({ type: 'number', params: ['1'] }), null] },
+        { type: 'sound_something_wait', cat: 'sound', kind: 'old', tpl: '%1 재생하고 기다리기 %2', params: 2 },
+        { type: 'sound_something_second_wait', cat: 'sound', kind: 'old', tpl: '%1 %2 초 재생하고 기다리기 %3', params: 3, def: [null, () => ({ type: 'number', params: ['1'] }), null] },
+        // 판단
+        { type: 'boolean_comparison', cat: 'judgement', kind: 'old', tpl: '%1 %2 %3', params: 3, def: [N10, null, N10] },
+        { type: 'boolean_equal', cat: 'judgement', kind: 'old', tpl: '%1 %2 %3', params: 3, def: [N10, null, N10] },
+        { type: 'boolean_bigger', cat: 'judgement', kind: 'old', tpl: '%1 %2 %3', params: 3, def: [N10, null, N10] },
+        { type: 'boolean_smaller', cat: 'judgement', kind: 'old', tpl: '%1 %2 %3', params: 3, def: [N10, null, N10] },
+        { type: 'boolean_and', cat: 'judgement', kind: 'old', tpl: '%1 %2 %3', params: 3, def: [() => ({ type: 'True' }), null, () => ({ type: 'True' })] },
+        { type: 'boolean_or', cat: 'judgement', kind: 'old', tpl: '%1 %2 %3', params: 3, def: [() => ({ type: 'True' }), null, () => ({ type: 'False' })] },
+        // 계산
+        { type: 'calc_plus', cat: 'calc', kind: 'new', tpl: '%1 %2 %3', params: 3, def: [N10, null, N10] },
+        { type: 'calc_minus', cat: 'calc', kind: 'new', tpl: '%1 %2 %3', params: 3, def: [N10, null, N10] },
+        { type: 'calc_times', cat: 'calc', kind: 'new', tpl: '%1 %2 %3', params: 3, def: [N10, null, N10] },
+        { type: 'calc_divide', cat: 'calc', kind: 'new', tpl: '%1 %2 %3', params: 3, def: [N10, null, N10] },
+        { type: 'calc_mod', cat: 'calc', kind: 'new', tpl: '%1 %2 %3 %4', params: 4, def: [N10, null, () => ({ type: 'number', params: ['3'] }), null] },
+        { type: 'calc_share', cat: 'calc', kind: 'new', tpl: '%1 %2 %3 %4', params: 4, def: [N10, null, () => ({ type: 'number', params: ['3'] }), null] },
+        { type: 'get_x_coordinate', cat: 'calc', kind: 'old', tpl: '%1', params: 1 },
+        { type: 'get_y_coordinate', cat: 'calc', kind: 'old', tpl: '%1', params: 1 },
+        { type: 'get_angle', cat: 'calc', kind: 'old', tpl: '%1', params: 1 },
+        { type: 'get_rotation_direction', cat: 'calc', kind: 'old', tpl: '%1', params: 1 },
+        { type: 'reset_project_timer', cat: 'calc', kind: 'old', tpl: '%1', params: 1 },
+        // '초시계 값'이라고 적혀 있지만 실제로는 '대답'(묻고 기다리기의 답)을 돌려준다: 하는 일대로 이름을 붙인다
+        { type: 'timer_variable', cat: 'calc', kind: 'old', tpl: '%1', params: 2, texts: { 0: '대답', 1: '' } },
+    ];
+    const HIDDEN_WARN_ON_PLACE = {
+        ai_repeat_until_reach:
+            "'기다리지 않고 계속 반복하기'는 반복마다 프레임을 기다리지 않아요. 안에서 빠져나오는 블록이 없으면 끝없이 돌아 브라우저 탭이 멈춰요.",
+        hidden_loop: "'실행하지 않기' 안의 블록은 실행되지 않아요.",
+    };
+    const OLD_COLOR = '#9e9e9e';
+    const OLD_LINE = '#7a7a7a';
+    const placeWarned = {};
+
+    function checkHiddenVersion() {
+        const bm = blockMenu();
+        if (!bm || typeof bm.addCategoryData !== 'function' || typeof bm.align !== 'function') {
+            return '블록 메뉴 메서드 없음';
+        }
+        if (!Array.isArray(bm._categoryData)) {
+            return '분류 데이터 없음';
+        }
+        if (typeof window.Entry.do !== 'function') {
+            return 'Entry.do 없음';
+        }
+        return '';
+    }
+
+    function headingType(cat, kind) {
+        return 'efb_head_' + kind + '_' + cat;
+    }
+
+    function defineHeading(cat, kind) {
+        const type = headingType(cat, kind);
+        window.Entry.block[type] = {
+            color: 'transparent',
+            skeleton: 'basic_text',
+            template: '%1',
+            isNotFor: [],
+            isFor: ['category_' + cat],
+            params: [
+                {
+                    type: 'Text',
+                    text: kind === 'new' ? '숨은 블록' : '옛 블록 (지금 블록과 같은 일)',
+                    color: '#333',
+                    align: 'center',
+                    fontSize: 14,
+                },
+            ],
+            def: { type },
+            class: 'efb_hidden',
+        };
+        return type;
+    }
+
+    function buildDef(spec) {
+        const def = { type: spec.type };
+        if (spec.def) {
+            def.params = spec.def.map((d) => (typeof d === 'function' ? d() : d));
+        }
+        return def;
+    }
+
+    function installHidden() {
+        const E = window.Entry;
+        const bm = blockMenu();
+        const cats = new Set(bm._categoryData.map((c) => c.category));
+        const added = [];
+        const heads = {};
+        for (const spec of HIDDEN_BLOCKS) {
+            const schema = E.block[spec.type];
+            if (!schema || !cats.has(spec.cat) || !Array.isArray(schema.params) || schema.params.length !== spec.params) {
+                continue; // 엔트리가 바뀐 블록은 건너뛴다
+            }
+            schema.template = spec.tpl;
+            // 옛 블록의 아이콘 그림(block_icon/*_03.png)은 사이트에 없어 깨져 보인다: 지금 아이콘으로 바꾼다
+            schema.params.forEach((param) => {
+                if (param && param.type === 'Indicator' && (!param.img || /_0\d\.png$/.test(param.img))) {
+                    param.img = 'block_icon/' + spec.cat + '_icon.svg';
+                    param.size = 11;
+                }
+            });
+            if (spec.texts) {
+                Object.keys(spec.texts).forEach((i) => {
+                    if (schema.params[i] && schema.params[i].type === 'Text') {
+                        schema.params[i].text = spec.texts[i];
+                    }
+                });
+            }
+            if (spec.kind === 'old') {
+                schema.color = OLD_COLOR;
+                schema.outerLine = OLD_LINE;
+            }
+            schema.def = buildDef(spec);
+            schema.isFor = ['category_' + spec.cat];
+            const key = spec.cat + '/' + spec.kind;
+            if (!heads[key]) {
+                heads[key] = defineHeading(spec.cat, spec.kind);
+                bm.addCategoryData(spec.cat, heads[key]);
+            }
+            bm.addCategoryData(spec.cat, spec.type);
+            added.push(spec.type);
+        }
+        bm.align();
+        api.hiddenBlocks = added.length;
+
+        // 놓을 때 알려 줄 블록 (블록 메뉴에서 꺼내거나 끼울 때)
+        const origDo = E.do;
+        E.do = function () {
+            const result = origDo.apply(this, arguments);
+            try {
+                const sm = E.stateManager;
+                if (!(sm && (sm.isRestore || sm._isRedoing))) {
+                    for (let i = 1; i < arguments.length; i++) {
+                        const b = arguments[i];
+                        const type = b && b.type;
+                        if (type && HIDDEN_WARN_ON_PLACE[type] && !placeWarned[type] && b instanceof E.Block) {
+                            placeWarned[type] = true;
+                            warn(HIDDEN_WARN_ON_PLACE[type]);
+                        }
+                    }
+                }
+            } catch (e) {
+                /* 알림만 실패: 무시 */
+            }
+            return result;
+        };
+
+        // 엔트리파이선으로 바꾸면 숨은 블록이 든 줄이 말없이 사라진다 (측정):
+        // 숨은 블록이 있으면 바꾸지 않고 알린다.
+        const hiddenTypes = new Set(added);
+        const WS = E.Workspace.prototype;
+        const origSetMode = WS.setMode;
+        WS.setMode = function (mode) {
+            try {
+                const target = mode && typeof mode === 'object' ? mode.boardType : mode;
+                if (api.hidden && Number(target) === E.Workspace.MODE_VIMBOARD && this.mode !== E.Workspace.MODE_VIMBOARD) {
+                    const found = findHiddenBlocks(hiddenTypes);
+                    if (found) {
+                        warn('숨은 블록 ' + found + '개는 엔트리파이선으로 바꿀 수 없어서, 바꾸면 그 블록이 든 줄이 지워집니다. ' +
+                            '숨은 블록을 빼고 다시 바꿔 주세요.');
+                        return false;
+                    }
+                }
+            } catch (e) {
+                failSafe('hidden', e);
+            }
+            return origSetMode.apply(this, arguments);
+        };
+    }
+
+    function findHiddenBlocks(types) {
+        const E = window.Entry;
+        const codes = [];
+        (E.container && E.container.getAllObjects ? E.container.getAllObjects() : []).forEach((o) => {
+            if (o && o.script && o.script.getBlockList) codes.push(o.script);
+        });
+        const fns = (E.variableContainer && E.variableContainer.functions_) || {};
+        Object.keys(fns).forEach((k) => {
+            const c = fns[k] && fns[k].content;
+            if (c && c.getBlockList) codes.push(c);
+        });
+        let found = 0;
+        codes.forEach((code) => {
+            code.getBlockList().forEach((b) => {
+                if (b && types.has(b.type)) found++;
+            });
+        });
+        return found;
+    }
+
     // ================================================================ 시작
 
     function ready() {
@@ -787,6 +1011,17 @@
                 installHardware();
             } catch (e) {
                 failSafe('hardware', e);
+            }
+        }
+        const hiddenReason = checkHiddenVersion();
+        if (hiddenReason) {
+            reasons.push('숨은 블록: ' + hiddenReason);
+        } else {
+            try {
+                installHidden();
+                api.hidden = true;
+            } catch (e) {
+                failSafe('hidden', e);
             }
         }
         api.reason = reasons.join(' / ');

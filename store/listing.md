@@ -11,7 +11,7 @@
 - 언어: 한국어
 - 업로드 파일: `dist/entry-free-blocks.zip` (`python3 scripts/build.py`)
 - 아이콘: `icons/icon128.png` (zip 안에도 들어 있음)
-- 스크린샷 (1280x800): `store/screenshot-1.png`, `store/screenshot-2.png`
+- 스크린샷 (1280x800): `store/screenshot-1.png`, `store/screenshot-2.png`, `store/screenshot-3.png`
 
 ## 자세한 설명
 

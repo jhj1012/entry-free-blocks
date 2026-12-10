@@ -14,7 +14,7 @@
     if (window.__entryFreeBlocks) {
         return;
     }
-    const VERSION = '2.2.2';
+    const VERSION = '2.2.3';
     const api = { version: VERSION, slots: false, hardware: false, hidden: false, reason: '' };
     window.__entryFreeBlocks = api;
 
@@ -148,6 +148,19 @@
         return null;
     }
 
+    // 블록 그림(g.block)이 다른 블록 그림 안에 몇 겹 들어 있는지
+    function nestingDepth(view) {
+        let n = 0;
+        for (let g = view && view.svgGroup && view.svgGroup.parentNode; g && g.closest; g = g.parentNode) {
+            g = g.closest('g.block');
+            if (!g) {
+                break;
+            }
+            n++;
+        }
+        return n;
+    }
+
     function valueKindOf(block) {
         const m = block && block.view && block.view.magnet;
         if (!m) {
@@ -203,6 +216,7 @@
         originals.doInsert = BL.doInsert;
         originals.getCount = FB.getCount;
         originals.bindPrev = BV.bindPrev;
+        originals._updateCloseBlock = BV._updateCloseBlock;
 
         // 엔트리는 명령 블록을 끼우기 전에 bindPrev 로 그 블록의 그림(SVG)을 대상 블록의 그림 안에 넣는다.
         // 대상이 값 칸에 든 블록이면 그림이 서로의 안에 들어가 꼬이고, 다음 끌기에서
@@ -263,6 +277,54 @@
                 failSafe('slots', e);
             }
             return magnet;
+        };
+
+        // 끄는 블록이 여러 종류의 값 칸을 찾을 때, 엔트리는 종류 순서대로 처음 찾은 칸을 고른다.
+        // 그러면 참을 '10 + 10' 안의 10 칸에 놓으려 해도, 같은 종류(판단)인 바깥 칸(10 + 10 전체)이
+        // 먼저 잡혀 블록 전체가 바뀐다. 값 칸끼리는 가장 안쪽 칸을 고른다. (view.zIndex 는 블록에 따라
+        // 매겨지지 않아(측정) 블록 그림이 다른 블록 그림 안에 몇 겹 들어 있는지로 센다.)
+        BV._updateCloseBlock = function () {
+            try {
+                if (api.slots && this._skeleton && this._skeleton.magnets && (isSingleCommandDrag(this) || crossSlotType(this))) {
+                    const board = this.getBoard();
+                    const scale = (board || {}).scale === undefined ? 1 : board.scale;
+                    const x = this.x / scale;
+                    const y = this.y / scale;
+                    if (!this.magnetsOfThread) {
+                        this.magnetsOfThread = this._getMagnetsInThread();
+                    }
+                    let best = null;
+                    let bestType = null;
+                    let bestDepth = -1;
+                    for (const type in this.magnetsOfThread) {
+                        const found = board.getNearestMagnet(x, type === 'next' ? y + this.getBelowHeight() : y, type);
+                        const view = found && found.view;
+                        if (!view) {
+                            continue;
+                        }
+                        if (type !== 'string' && type !== 'boolean') {
+                            if (!best) {
+                                best = view;
+                                bestType = type;
+                            }
+                            break; // 값 칸 다음 종류(previous/next)는 원래 순서대로
+                        }
+                        const depth = nestingDepth(view);
+                        if (!best || depth > bestDepth) {
+                            best = view;
+                            bestType = type;
+                            bestDepth = depth;
+                        }
+                    }
+                    if (best) {
+                        return board.setMagnetedBlock(best, bestType);
+                    }
+                    return board.setMagnetedBlock(null);
+                }
+            } catch (e) {
+                failSafe('slots', e);
+            }
+            return originals._updateCloseBlock.apply(this, arguments);
         };
 
         // 명령 블록을 값 칸에 놓으면 끼우기(insert) 대신 바꾸기(replace).
